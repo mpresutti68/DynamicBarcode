@@ -1,15 +1,4 @@
-﻿using Google.Protobuf.WellKnownTypes;
-using Micros.Ops;
-using Micros.Ops.Extensibility;
-using Micros.Ops.Input;
-using Micros.PosCore.ChannelManagementPosting.JSONCheckObjects;
-using Micros.PosCore.Extensibility;
-using Micros.PosCore.Extensibility.DataStore;
-using Micros.PosCore.Extensibility.Ops;
-using Micros.PosCore.OperaPosting.CSH;
-using MySql.Data.MySqlClient;
-using Newtonsoft.Json;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel.Composition;
 using System.Data.SqlClient;
@@ -22,7 +11,20 @@ using System.Runtime.InteropServices;
 using System.Runtime.Remoting.Contexts;
 using System.Runtime.Remoting.Messaging;
 using System.Text;
+using Google.Protobuf;
+using Google.Protobuf.WellKnownTypes;
+using Micros.Ops;
+using Micros.Ops.Extensibility;
+using Micros.Ops.Input;
+using Micros.PosCore.ChannelManagementPosting.JSONCheckObjects;
+using Micros.PosCore.Extensibility;
+using Micros.PosCore.Extensibility.DataStore;
+using Micros.PosCore.Extensibility.Ops;
+using Micros.PosCore.OperaPosting.CSH;
+using MySql.Data.MySqlClient;
+using Newtonsoft.Json;
 using static System.Net.Mime.MediaTypeNames;
+using static Micros.PosCore.DataStore.DbRecords.DbOrderDevice;
 
 namespace DynBarcode
 {
@@ -39,6 +41,7 @@ namespace DynBarcode
         public int WeightLenght { get; set; }
         public int StampaPeso { get; set; }
         public long CommandPeso { get; set; }
+        public long MajorGroup { get; set; }
     }
     
     public class MenuItemInfoCache
@@ -250,6 +253,7 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
         private MenuItemInfoCache _cache;
         private decimal? _pesoDaBarcode = null;
         private string _connString = "Server=127.0.0.1;Database=datastore;Uid=chkrdy;Pwd=chkrdy1$;";
+        private bool _insertbarcode = false;
 
         [ImportingConstructor]
         public Application(IExecutionContext context)
@@ -257,11 +261,12 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
         {
 
             this.OpsSignInEvent += GestioneSignIn;
-            this.OpsMiPreviewEvent += GestisciPreviewMI;
             this.OpsMiEvent += GestisciMI;
+            //this.OpsCommandEvent += GestioneComando;
+            //this.OpsMiEvent += GestisciMI;
             this.OpsBarcodePreviewEvent += GestisciInsertBarcode;
-            this.OpsItemSelectedEvent += ItemSelected;
-            this.OpsSelectedItemCompleteQueryEvent += SelectedItemCompleteQuery;
+            //this.OpsItemSelectedEvent += ItemSelected;
+            //this.OpsSelectedItemCompleteQueryEvent += SelectedItemCompleteQuery;
            
         }
 
@@ -307,21 +312,51 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
             return EventProcessingInstruction.Continue;
         }
 
-        private EventProcessingInstruction GestisciPreviewMI(object sender, OpsMenuItemEventArgs args)
+        private EventProcessingInstruction GestioneComando(object sender, OpsCommandEventArgs args)
         {
-            //OpsContext.ShowMessage("Articolo inserito");
-
-            //menuItem.AddExtensibilityData("LaMiaExtension", "Stato", "Elaborato");
+            string test = args.Name;
+            object test1 = args.ReturnContext;
+            object test2 = args.Description;
             return EventProcessingInstruction.Continue;
-        }
 
+        }
         private EventProcessingInstruction GestisciMI(object sender, OpsMenuItemEventArgs args)
         {
+            if (_insertbarcode) return EventProcessingInstruction.Continue;
+
+            if (_config.StampaPeso != 1) return EventProcessingInstruction.Continue;
+
+            if (args.MiMaster.MajGrpObjNum != args.MiMaster.MajGrpObjNum) return EventProcessingInstruction.Continue;
+
+            //Micros.PosCore.Extensibility.DataStore.DbRecords.DbMenuItemClass
+
+            if (args.MiClass.Name.ToString().Contains("@wDYB"))
+            {
+                decimal? pesoUtente;
+                while (true)
+                {   
+                    pesoUtente = OpsContext.RequestAmountEntry("Inserire il peso", "Articolo a peso");
+                    if (pesoUtente != null) break;
+                    OpsContext.ShowMessage("E' necessario inserire un valore");
+                }
+
+                decimal pesoinserito = pesoUtente.Value;
+                decimal pesoinserito2 = pesoinserito * 1000;
+                int peso = (int)pesoinserito2;
+                InsertPeso(peso);
+                
+            }
+            return EventProcessingInstruction.Continue;
+
+        }
+
+        /*private EventProcessingInstruction GestisciMI(object sender, OpsMenuItemEventArgs args)
+        {
             //OpsContext.ShowMessage("Articolo inserito");
 
             //menuItem.AddExtensibilityData("LaMiaExtension", "Stato", "Elaborato");
             return EventProcessingInstruction.Continue;
-        }
+        }*/
 
         private EventProcessingInstruction GestisciInsertBarcode(object sender, OpsBarcodePreviewEventArgs args)
         {
@@ -329,7 +364,7 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
             bool codeforWeight=false;
             bool codeforPrice=false;
             bool itemPeso = false;
-            bool itemRefReq = false;
+            //bool itemRefReq = false;
             bool itemOpen = false;
 
             //OpsContext.ShowMessage(barcode);
@@ -356,7 +391,7 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
             string codiceArticolo = barcode.Substring(_config.BarcodeStart, _config.BarcodeLenght);
             decimal pesoDaBarcode = 0;
             decimal prezzoDaBarcode = 0;
-
+            _insertbarcode = true;
 
             //OpsContext.ShowMessage($"Codice articolo {codiceArticolo}");
             MenuItemInfoCache.MenuItemInfo item = _cache.GetByCode(codiceArticolo);
@@ -366,14 +401,14 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
             {
                 itemOpen = (item.IsOpen == "1");
                 itemPeso = (item.IsPeso == "1");
-                itemRefReq = (item.IsRefReq == "1");
+                //itemRefReq = (item.IsRefReq == "1");
                 // L'articolo è contemporanemente a peso ed open price.
                 if (itemPeso)
                 {
                     OpsContext.ShowMessage($"gli articoli a peso non sono gestiti. l'Item {codiceArticolo} va modificato");
                     return EventProcessingInstruction.Continue;
                 }
-                if (itemOpen && itemPeso)
+                /*if (itemOpen && itemPeso)
                 {
                     OpsContext.ShowMessage($"Errore configurazione Item {codiceArticolo}. Non può essere 'A peso' e contemporanemnte 'Open Price'");
                     return EventProcessingInstruction.Continue;
@@ -383,7 +418,7 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
                 {
                     OpsContext.ShowMessage($"Errore configurazione. Il codice contiene un prezzo mentre l'Item {codiceArticolo} si aspetta un peso'");
                     return EventProcessingInstruction.Continue;
-                }
+                }*/
                 if (codeforWeight)
                 {
                     if (decimal.TryParse(barcode.Substring(_config.WeightStart, _config.WeightLenght), out decimal pesoDec))
@@ -424,36 +459,35 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
                         peso = (int)(pesoDaBarcode * 1000);
                     }
                 }
-                else if (itemPeso)
+                /*else if (itemPeso)
                 {
                     valore = pesoDaBarcode.ToString("F2", System.Globalization.CultureInfo.InvariantCulture).Replace(".", "");
                 }
                 else if (!itemOpen && !itemPeso)
                 {
                     valore = "";
-                }
-                insertArticolo(item.ObjectNumber,valore,peso);
+                }*/
+                InsertArticolo(item.ObjectNumber,valore,peso);
 
+                _insertbarcode = false;
                 return EventProcessingInstruction.AbortEvent;
             }
 
             return EventProcessingInstruction.Continue;
         }
-        
-       
-        private void insertArticolo(int IDarticolo, string valore = "", int peso = 0)
+
+
+        private void InsertArticolo(int IDarticolo, string valore = "", int peso = 0)
         {
             //  Creazione Comandi
             OpsCommand cmdArticolo = new OpsCommand(OpsCommandType.MenuItem);
-            OpsCommand cmdArtPeso = new OpsCommand(OpsCommandType.MenuItem);
             OpsCommand cmdPrezzo = new OpsCommand(OpsCommandType.AsciiData);
             //OpsCommand cmdPeso = new OpsCommand(OpsCommandType.AsciiData);
             OpsCommand cmdEnter = new OpsCommand(OpsCommandType.EnterKey);
-            
+
             // Configurazione Comandi
             cmdArticolo.Number = IDarticolo;
-            if (_config.StampaPeso == 1)
-                cmdArtPeso.Number = _config.CommandPeso;
+
             if (valore != "")
             {
                 cmdPrezzo.Text = valore;
@@ -464,22 +498,25 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
             }*/
             // Esecuzione Comandi
 
-            if (valore != "" )
+            if (valore != "")
             {
                 OpsContext.ProcessCommand(cmdPrezzo);
             }
             OpsContext.ProcessCommand(cmdArticolo);
             if (peso != 0 && _config.StampaPeso == 1)
             {
-                cmdArtPeso.Text = peso.ToString();
-                OpsContext.ProcessCommand(cmdArtPeso);
+                InsertPeso(peso);
             }
-            
-            
-           
         }
-    }
-        
+        private void InsertPeso(int peso)
+        {
+            OpsCommand cmdArtPeso = new OpsCommand(OpsCommandType.MenuItem);
+            cmdArtPeso.Number = _config.CommandPeso;
+            cmdArtPeso.Text = peso.ToString();
+            OpsContext.ProcessCommand(cmdArtPeso);
+            }
+        }
+    
     public class ApplicationFactory : IExtensibilityAssemblyFactory
     {
         public ExtensibilityAssemblyBase Create(IExecutionContext context)
