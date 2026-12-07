@@ -341,7 +341,8 @@ AND CHAR_LENGTH(bac.Code) = @lungcode;
                 }
 
                 decimal pesoinserito = pesoUtente.Value;
-                decimal pesoinserito2 = pesoinserito * 1000;
+               
+                decimal pesoinserito2 = pesoinserito * 100;
                 int peso = (int)pesoinserito2;
                 InsertPeso(peso);
                 
